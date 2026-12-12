@@ -1,24 +1,30 @@
+
 from fastapi import FastAPI
-from app.api.enrollment import router as enrollment_router
-from app.core.config import settings
-from app.database import models  # noqa: F401 - register SQLAlchemy models
-from app.database.session import Base, engine
 from fastapi.openapi.utils import get_openapi
+
+from app.api.enrollment import router as enrollment_router
+from app.database import models  # noqa: F401 - register SQLAlchemy models
+
 
 app = FastAPI(
     title="SafeSite Face Enrollment API",
-    version="0.1.0",
+    version="0.2.0",
     description="Face enrollment service for SafeSite workers.",
 )
 
-# Development convenience. Use Alembic migrations before production.
-Base.metadata.create_all(bind=engine)
 
-app.include_router(enrollment_router, prefix="/api/v1")
+app.include_router(
+    enrollment_router,
+    prefix="/api/v1",
+)
 
-@app.get("/health")
+
+@app.get("/health", tags=["Health"])
 def health():
-    return {"status": "ok", "service": "safesite-face-enrollment"}
+    return {
+        "status": "ok",
+        "service": "safesite-face-enrollment",
+    }
 
 
 def custom_openapi():
@@ -34,8 +40,10 @@ def custom_openapi():
 
     openapi_schema["openapi"] = "3.0.3"
 
+    enrollment_path = "/api/v1/enrollment/face/{worker_id}"
+
     request_schema = openapi_schema["paths"][
-        "/api/v1/enrollment/face"
+        enrollment_path
     ]["post"]["requestBody"]["content"]["multipart/form-data"]["schema"]
 
     schema_name = request_schema["$ref"].split("/")[-1]
