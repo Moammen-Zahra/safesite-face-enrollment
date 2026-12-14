@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.face_engine import get_face_engine
 from app.core.security import verify_service_key
-from app.database.models import FaceEncoding, Worker
+from app.database.models import FaceEncoding, User, Worker
 from app.database.session import get_db
 from app.schemas.enrollment import EnrollmentResponse
 from app.services.enrollment_service import (
@@ -24,7 +24,10 @@ from app.services.enrollment_service import (
 )
 
 
-router = APIRouter(prefix="/enrollment", tags=["Face Enrollment"])
+router = APIRouter(
+    prefix="/enrollment",
+    tags=["Face Enrollment"],
+)
 
 
 @router.get(
@@ -35,9 +38,11 @@ def enrollment_status(
     worker_id: int,
     db: Session = Depends(get_db),
 ):
-    worker = db.query(Worker).filter(
-        Worker.worker_id == worker_id
-    ).first()
+    worker = (
+        db.query(Worker)
+        .filter(Worker.worker_id == worker_id)
+        .first()
+    )
 
     if worker is None:
         raise HTTPException(
@@ -67,13 +72,17 @@ async def enroll_face(
     worker_id: int,
     frames: Annotated[
         list[UploadFile],
-        File(description="Exactly 20 image frames from the website camera"),
+        File(
+            description="Exactly 20 image frames from the website camera"
+        ),
     ],
     db: Session = Depends(get_db),
 ):
-    worker = db.query(Worker).filter(
-        Worker.worker_id == worker_id
-    ).first()
+    worker = (
+        db.query(Worker)
+        .filter(Worker.worker_id == worker_id)
+        .first()
+    )
 
     if worker is None:
         raise HTTPException(
@@ -85,6 +94,18 @@ async def enroll_face(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Worker account is inactive",
+        )
+
+    user = (
+        db.query(User)
+        .filter(User.user_id == worker.user_id)
+        .first()
+    )
+
+    if user is None or not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="User account is inactive",
         )
 
     existing_encoding = (
@@ -102,7 +123,9 @@ async def enroll_face(
     if len(frames) != settings.expected_frames:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=f"Exactly {settings.expected_frames} frames are required",
+            detail=(
+                f"Exactly {settings.expected_frames} frames are required"
+            ),
         )
 
     contents = []
@@ -117,7 +140,9 @@ async def enroll_face(
                 detail=f"Frame {index} must be an image",
             )
 
-        raw = await frame.read()
+        raw = await frame.read(
+            settings.max_image_bytes + 1
+        )
 
         if not raw:
             raise HTTPException(
@@ -139,7 +164,11 @@ async def enroll_face(
             get_face_engine(),
         )
 
-        save_enrollment(worker, embedding, db)
+        save_enrollment(
+            worker,
+            embedding,
+            db,
+        )
 
     except EnrollmentError as exc:
         db.rollback()

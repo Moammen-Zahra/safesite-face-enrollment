@@ -3,13 +3,16 @@ from fastapi import FastAPI
 from fastapi.openapi.utils import get_openapi
 
 from app.api.enrollment import router as enrollment_router
-from app.database import models  # noqa: F401 - register SQLAlchemy models
+from app.database import models  # noqa: F401
 
 
 app = FastAPI(
     title="SafeSite Face Enrollment API",
-    version="0.2.0",
-    description="Face enrollment service for SafeSite workers.",
+    description=(
+        "Internal API for worker face enrollment "
+        "and encrypted face embedding storage."
+    ),
+    version="1.0.0",
 )
 
 
@@ -20,10 +23,10 @@ app.include_router(
 
 
 @app.get("/health", tags=["Health"])
-def health():
+def health_check():
     return {
-        "status": "ok",
-        "service": "safesite-face-enrollment",
+        "status": "healthy",
+        "service": "SafeSite Face Enrollment API",
     }
 
 
@@ -40,22 +43,30 @@ def custom_openapi():
 
     openapi_schema["openapi"] = "3.0.3"
 
-    enrollment_path = "/api/v1/enrollment/face/{worker_id}"
+    paths = openapi_schema.get("paths", {})
+    enrollment_path = paths.get(
+        "/api/v1/enrollment/face/{worker_id}"
+    )
 
-    request_schema = openapi_schema["paths"][
-        enrollment_path
-    ]["post"]["requestBody"]["content"]["multipart/form-data"]["schema"]
+    if enrollment_path:
+        post_operation = enrollment_path.get("post")
 
-    schema_name = request_schema["$ref"].split("/")[-1]
+        if post_operation:
+            request_body = post_operation.get("requestBody", {})
+            content = request_body.get("content", {})
+            multipart = content.get("multipart/form-data")
 
-    frames_schema = openapi_schema["components"]["schemas"][
-        schema_name
-    ]["properties"]["frames"]
+            if multipart:
+                schema = multipart.get("schema", {})
+                properties = schema.get("properties", {})
+                frames = properties.get("frames")
 
-    frames_schema["items"] = {
-        "type": "string",
-        "format": "binary",
-    }
+                if frames:
+                    frames["type"] = "array"
+                    frames["items"] = {
+                        "type": "string",
+                        "format": "binary",
+                    }
 
     app.openapi_schema = openapi_schema
     return app.openapi_schema

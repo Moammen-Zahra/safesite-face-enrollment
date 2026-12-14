@@ -1,8 +1,6 @@
 
-from datetime import datetime, timezone
-
 import numpy as np
-from cryptography.fernet import Fernet, InvalidToken
+from cryptography.fernet import Fernet
 
 from app.core.config import settings
 from app.core.face_engine import FaceEngine
@@ -13,38 +11,31 @@ class EnrollmentError(Exception):
     pass
 
 
-def get_embedding_cipher():
+def get_embedding_cipher() -> Fernet:
     if not settings.face_encryption_key:
-        raise EnrollmentError("FACE_ENCRYPTION_KEY is not configured")
+        raise EnrollmentError(
+            "FACE_ENCRYPTION_KEY is not configured"
+        )
 
     try:
-        key = settings.face_encryption_key.encode("utf-8")
-        return Fernet(key)
+        return Fernet(
+            settings.face_encryption_key.encode("utf-8")
+        )
     except (ValueError, TypeError) as exc:
         raise EnrollmentError(
-            "FACE_ENCRYPTION_KEY is invalid. A valid Fernet key is required."
+            "FACE_ENCRYPTION_KEY is invalid. "
+            "A valid Fernet key is required."
         ) from exc
 
 
 def encrypt_embedding(embedding: np.ndarray) -> bytes:
     cipher = get_embedding_cipher()
 
-    embedding_bytes = embedding.astype(np.float32).tobytes()
+    embedding_bytes = embedding.astype(
+        np.float32
+    ).tobytes()
 
     return cipher.encrypt(embedding_bytes)
-
-
-def decrypt_embedding(encrypted_embedding: bytes) -> np.ndarray:
-    cipher = get_embedding_cipher()
-
-    try:
-        embedding_bytes = cipher.decrypt(encrypted_embedding)
-    except InvalidToken as exc:
-        raise EnrollmentError(
-            "Could not decrypt the stored face embedding."
-        ) from exc
-
-    return np.frombuffer(embedding_bytes, dtype=np.float32).copy()
 
 
 def build_worker_embedding(
@@ -75,6 +66,14 @@ def build_worker_embedding(
             ) from exc
 
     matrix = np.vstack(embeddings).astype(np.float32)
+    if (
+        matrix.shape != (settings.expected_frames, 512)
+        or not np.isfinite(matrix).all()
+    ):
+        raise EnrollmentError(
+            "Invalid face embeddings generated from submitted frames"
+        )
+
 
     mean_embedding = matrix.mean(axis=0)
     mean_norm = float(np.linalg.norm(mean_embedding))
@@ -99,16 +98,23 @@ def build_worker_embedding(
     return final_embedding
 
 
-def save_enrollment(worker, embedding: np.ndarray, db):
-
+def save_enrollment(
+    worker,
+    embedding: np.ndarray,
+    db,
+):
     existing_encoding = (
         db.query(FaceEncoding)
-        .filter(FaceEncoding.worker_id == worker.worker_id)
+        .filter(
+            FaceEncoding.worker_id == worker.worker_id
+        )
         .first()
     )
 
     if existing_encoding is not None:
-        raise EnrollmentError("This worker is already enrolled")
+        raise EnrollmentError(
+            "This worker is already enrolled"
+        )
 
     encrypted_embedding = encrypt_embedding(embedding)
 
@@ -116,7 +122,6 @@ def save_enrollment(worker, embedding: np.ndarray, db):
         worker_id=worker.worker_id,
         embedding=encrypted_embedding,
         image_path=None,
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
     )
 
     try:

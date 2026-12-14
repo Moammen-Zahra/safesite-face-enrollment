@@ -31,3 +31,7 @@ __pycache__/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Temporary API test images
+invalid_test/
+multi_face_test/
